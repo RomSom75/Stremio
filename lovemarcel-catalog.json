@@ -886,7 +886,7 @@
   "139822": {
     "category": "Courts métrages",
     "source_id": "139822",
-    "title": "L'étrange écrevisse bleu",
+    "title": "L'étrange écrevisse bleue",
     "tmdb_id": null,
     "type": "movies",
     "year": 2025
@@ -940,6 +940,7 @@
     "year": 2019
   },
   "141768": {
+    "category": "Entretien",
     "source_id": "141768",
     "title": "Mathieu Ceschin",
     "tmdb_id": null,
