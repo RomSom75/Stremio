@@ -30,6 +30,8 @@ def main():
     interval = max(1, int(device['interval']))
     expires = time.monotonic() + int(device['expires_in'])
     body = {'code': device['device_code'], 'client_id': client}
+    if os.getenv('TRAKT_CLIENT_SECRET'):
+        body['client_secret'] = os.environ['TRAKT_CLIENT_SECRET']
     while time.monotonic() < expires:
         time.sleep(interval)
         if time.monotonic() >= expires:
