@@ -4,6 +4,7 @@ import argparse
 import os
 import subprocess
 import sys
+import time
 from datetime import datetime, timezone
 
 from sync_trakt_mdblist import (
@@ -33,26 +34,39 @@ def confirm_account(api, username):
         raise SyncError('Trakt: le compte autorisé ne correspond pas à TRAKT_USERNAME.')
 
 
-def save_refresh(repo, token):
+def save_secret(repo, name, value):
     # The GitHub CLI encrypts the value using the repository public key.
     # Supply the token via stdin, not an argument or action log.
-    result = subprocess.run(
-        ['gh', 'secret', 'set', 'TRAKT_REFRESH_TOKEN', '--repo', repo],
-        input=token, text=True, capture_output=True, timeout=60,
-    )
-    if result.returncode:
-        raise SyncError('GitHub: impossible d’enregistrer le jeton OAuth dans les secrets.')
+    for attempt in range(3):
+        try:
+            result = subprocess.run(
+                ['gh', 'secret', 'set', name, '--repo', repo],
+                input=value, text=True, capture_output=True, timeout=30,
+            )
+            if result.returncode == 0:
+                return
+        except (OSError, subprocess.TimeoutExpired):
+            pass
+        if attempt < 2:
+            time.sleep(2 ** (attempt + 1))
+    raise SyncError('GitHub: impossible d’enregistrer un secret OAuth. Vérifier les permissions.')
+
+
+def save_refresh(repo, token):
+    save_secret(repo, 'TRAKT_REFRESH_TOKEN', token)
 
 
 def refresh_trakt(repo, client_id, refresh_token, client_secret=None):
     # Verify secret-write permission BEFORE spending the single-use token.
     required('GH_TOKEN')
-    save_refresh(repo, refresh_token)
+    # A queued run may have received an obsolete secret snapshot. Never
+    # overwrite the current refresh token until a new grant succeeds.
+    save_secret(repo, 'TRAKT_SECRETS_WRITE_PROBE', 'ok')
     body = {'client_id': client_id, 'refresh_token': refresh_token,
             'grant_type': 'refresh_token'}
     if client_secret:
         body['client_secret'] = client_secret
-    auth = API('Trakt OAuth', 'https://auth.trakt.tv')
+    auth = API('Trakt OAuth', 'https://auth.trakt.tv', {'trakt-api-version': '2'})
     data, _ = auth.call('/oauth/token', body=body, retry_safe=False)
     if not isinstance(data, dict):
         raise SyncError('Trakt OAuth: réponse invalide.')
