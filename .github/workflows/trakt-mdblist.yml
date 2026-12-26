@@ -1,4 +1,4 @@
-name: Trakt vers MDBList
+name: MDBList vers Trakt
 
 on:
   schedule:
@@ -7,7 +7,7 @@ on:
   workflow_dispatch:
     inputs:
       apply:
-        description: 'Synchroniser les statuts et dates dans MDBList (décoché = simulation)'
+        description: 'Sauvegarder les visionnages MDBList dans Trakt (décoché = simulation)'
         type: boolean
         default: false
 
@@ -20,7 +20,7 @@ concurrency:
 
 jobs:
   sync:
-    if: github.event_name == 'workflow_dispatch' || vars.TRAKT_SYNC_ENABLED == 'true'
+    if: github.event_name == 'workflow_dispatch' || vars.TRAKT_BACKUP_ENABLED == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 30
 
@@ -37,12 +37,15 @@ jobs:
           TRAKT_USERNAME: ${{ secrets.TRAKT_USERNAME }}
           TRAKT_CLIENT_ID: ${{ secrets.TRAKT_CLIENT_ID }}
           MDBLIST_API_KEY: ${{ secrets.MDBLIST_API_KEY }}
+          TRAKT_REFRESH_TOKEN: ${{ secrets.TRAKT_REFRESH_TOKEN }}
+          TRAKT_CLIENT_SECRET: ${{ secrets.TRAKT_CLIENT_SECRET }}
+          GH_TOKEN: ${{ secrets.TRAKT_GITHUB_SECRETS_TOKEN }}
           APPLY: ${{ github.event_name == 'schedule' || inputs.apply }}
         run: |
           if [ "$APPLY" = "true" ]; then
-            python3 sync_trakt_mdblist.py --apply
+            python3 sync_mdblist_trakt.py --apply
           else
-            python3 sync_trakt_mdblist.py
+            python3 sync_mdblist_trakt.py
           fi
 
       - name: Envoyer un mail en cas d'échec
@@ -67,12 +70,12 @@ jobs:
                   sys.exit(1)
 
           message = EmailMessage()
-          message["Subject"] = "Erreur : synchronisation Trakt → MDBList"
+          message["Subject"] = "Erreur : synchronisation MDBList → Trakt"
           message["From"] = os.environ["SMTP_USERNAME"]
           message["To"] = "legay.romain@gmail.com"
           message.set_content(
-              "La synchronisation Trakt vers MDBList a échoué.\n\n"
-              "Certains statuts ont pu être modifiés avant l'erreur. Relance la tâche pour terminer la synchronisation.\n\n"
+              "La synchronisation MDBList vers Trakt a échoué.\n\n"
+              "Certains visionnages ont pu être ajoutés avant l'erreur. Aucun visionnage n'est supprimé. Relance la tâche pour terminer la synchronisation.\n\n"
               "Consulte le détail de l'exécution ici :\n"
               + os.environ["RUN_URL"]
           )
