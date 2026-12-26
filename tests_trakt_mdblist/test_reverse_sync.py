@@ -48,25 +48,35 @@ class ReverseTests(unittest.TestCase):
         with self.assertRaises(SyncError):
             confirm_account(api, 'expected')
 
-    @patch('sync_mdblist_trakt.save_refresh')
+    @patch('sync_mdblist_trakt.save_secret')
     @patch('sync_mdblist_trakt.API')
     @patch.dict(os.environ, {'GH_TOKEN': 'fake'})
     def test_refresh_is_saved_before_and_after_exchange(self, client, save):
         client.return_value.call.return_value = ({'access_token': 'access', 'refresh_token': 'next'}, {})
         refresh_trakt('example/repo', 'client', 'old')
         self.assertEqual([call.args for call in save.call_args_list],
-                         [('example/repo', 'old'), ('example/repo', 'next')])
+                         [('example/repo', 'TRAKT_SECRETS_WRITE_PROBE', 'ok'),
+                          ('example/repo', 'TRAKT_REFRESH_TOKEN', 'next')])
         client.return_value.call.assert_called_once_with('/oauth/token',
             body={'client_id': 'client', 'refresh_token': 'old', 'grant_type': 'refresh_token'},
             retry_safe=False)
 
-    @patch('sync_mdblist_trakt.save_refresh', side_effect=SyncError('no permission'))
+    @patch('sync_mdblist_trakt.save_secret', side_effect=SyncError('no permission'))
     @patch('sync_mdblist_trakt.API')
     @patch.dict(os.environ, {'GH_TOKEN': 'fake'})
     def test_failed_permissions_do_not_spend_token(self, client, save):
         with self.assertRaises(SyncError):
             refresh_trakt('example/repo', 'client', 'old')
         client.assert_not_called()
+
+    @patch('sync_mdblist_trakt.save_secret')
+    @patch('sync_mdblist_trakt.API')
+    @patch.dict(os.environ, {'GH_TOKEN': 'fake'})
+    def test_expired_queued_token_does_not_overwrite_new_token(self, client, save):
+        client.return_value.call.side_effect = SyncError('invalid grant')
+        with self.assertRaises(SyncError):
+            refresh_trakt('example/repo', 'client', 'obsolete')
+        save.assert_called_once_with('example/repo', 'TRAKT_SECRETS_WRITE_PROBE', 'ok')
 
     @patch('sync_mdblist_trakt.latest_history', return_value=({}, 0))
     @patch('sync_mdblist_trakt.watched_snapshot', return_value={1: {'last_watched_at': DATE}})
