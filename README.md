@@ -89,17 +89,26 @@ Les rapports sont enregistrés dans `reports/`. Le fichier `cnc-catalog.json` co
 
 Les fichiers `.env`, l’environnement local et les rapports sont exclus de Git par `.gitignore`.
 
-## Historique Trakt → MDBList
+## Sauvegarde des visionnages MDBList → Trakt
 
-Le script indépendant [sync_trakt_mdblist.py](sync_trakt_mdblist.py) synchronise les films et épisodes vus depuis Trakt vers MDBList. Trakt fait référence : il ajoute les statuts manquants et corrige les dates différentes, même pour les titres déjà vus dans MDBList. Il utilise le dernier visionnage Trakt de chaque film ou épisode, y compris si cette date est plus ancienne que celle de MDBList. Les dates sont comparées en UTC pour éviter les faux écarts de fuseau horaire. Il ne retire aucun film de la liste CNC.
+MDBList est désormais la source. Le workflow [trakt-mdblist.yml](.github/workflows/trakt-mdblist.yml) sauvegarde les films et épisodes vus dans Trakt avec la date du dernier visionnage de chaque élément. Les rapprochements utilisent l'identifiant TMDb du film ou de l'épisode lui-même, jamais le numéro de saison/épisode ni l'identifiant de la série.
 
-Pour l’utiliser, configure les secrets `TRAKT_USERNAME`, `TRAKT_CLIENT_ID` et `MDBLIST_API_KEY`. Pour activer son exécution quotidienne à **03:23, heure de Paris**, définis la variable GitHub Actions `TRAKT_SYNC_ENABLED` sur `true`.
+- Aucun visionnage n'est effacé ou écrit dans MDBList.
+- Un élément absent de Trakt ou vu plus récemment dans MDBList est ajouté à Trakt avec sa date de visionnage ; les éléments déjà alignés et les dates Trakt plus récentes restent inchangés.
+- Les notes, listes, statuts non vus et anciennes répétitions de visionnage ne sont pas synchronisés.
+- Les éléments non reconnus par Trakt sont signalés par des compteurs ; les logs publics ne contiennent pas l'historique détaillé.
 
-Un lancement manuel depuis **Actions → Trakt vers MDBList → Run workflow** effectue une simulation par défaut. Coche `apply` pour appliquer les ajouts et corrections de dates. Les exécutions planifiées les appliquent automatiquement. Un email est prévu en cas d’échec.
+### Autorisation unique
 
-Pour préparer les changements, le script lit le catalogue vu MDBList par pages de 1 000 éléments avec `extended=ids_only`, afin de limiter la consommation du quota API. Toutes les pages sont validées avant les écritures.
+Réutilise les secrets Actions `TRAKT_USERNAME`, `TRAKT_CLIENT_ID` et `MDBLIST_API_KEY` existants. Pour écrire dans Trakt, une autorisation OAuth est aussi nécessaire.
 
-Après chaque écriture, le script vérifie le statut **et la date** renvoyés par MDBList. Les titres déjà alignés ne sont pas réécrits. Pour remplacer une date MDBList plus récente par celle de Trakt, il remet d’abord à zéro le statut vu du film ou de l’épisode concerné, puis le rétablit avec la date Trakt, sans demander la suppression des visionnages enregistrés. Si l’exécution s’interrompt entre ces deux étapes, relance la tâche pour rétablir le statut et terminer la correction. Les titres absents de l’historique Trakt ne sont pas modifiés.
+1. Crée un [jeton GitHub fine-grained](https://github.com/settings/personal-access-tokens/new), limité **au seul dépôt RomSom75/Stremio**, avec la permission de dépôt **Secrets: Read and write**. Enregistre-le comme secret d'Actions `TRAKT_GITHUB_SECRETS_TOKEN`. Il servira à conserver le nouveau jeton OAuth Trakt après chaque renouvellement. Le script crée également le secret technique `TRAKT_SECRETS_WRITE_PROBE` pour vérifier l'accès en écriture avant de consommer le jeton OAuth à usage unique.
+2. Sur ton Mac, installe GitHub CLI (`brew install gh`) si nécessaire, puis connecte-toi avec `gh auth login`. Depuis le dépôt mis à jour, lance `python3 authorize_trakt.py` et autorise ton application Trakt personnelle avec le code affiché dans le terminal. Le script enregistre le jeton de renouvellement dans le secret `TRAKT_REFRESH_TOKEN` sans l'imprimer. Ne lance jamais ce script dans les logs publics de GitHub Actions.
+3. Dans **Actions → MDBList vers Trakt → Run workflow**, exécute d'abord la simulation (la case `apply` reste décochée). Elle ne modifie aucun historique, mais renouvelle et enregistre le jeton OAuth.
+4. Si les compteurs te conviennent, lance avec `apply` coché. Une relecture de Trakt vérifie les ajouts.
+5. Pour activer l'exécution quotidienne à **03:23, heure de Paris**, crée la variable Actions `TRAKT_BACKUP_ENABLED=true`. L'ancienne variable `TRAKT_SYNC_ENABLED` est désormais ignorée : le flux Trakt vers MDBList ne s'exécute plus.
+
+Le jeton de renouvellement Trakt est à usage unique ; il est renouvelé et enregistré immédiatement à chaque exécution. Si l'autorisation expire ou si le jeton GitHub est révoqué, renouvelle les accès avant de relancer. En cas d'échec, un mail est envoyé comme auparavant.
 
 Le workflow manuel [recuperer-cle.yml](.github/workflows/recuperer-cle.yml) permet également d’envoyer la clé MDBList par email à l’adresse définie dans ce fichier.
 
